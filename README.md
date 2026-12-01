@@ -2,7 +2,7 @@
 
 **Chiptune tracks for your game or app. Create them, edit them, use them.**
 
-CHIPTUNE.LAB is a free 8/16-bit music studio that runs in the browser. Describe a track to the agent, pick one of 136 songs or drop in an audio file; shape the result in a full piano-roll studio; then export a WAV, a MIDI file, or a small project file that your own game or app can play live with a 27 KB script.
+CHIPTUNE.LAB is a free 8/16-bit music studio that runs in the browser. Describe a track to the agent, pick one of 136 songs or drop in an audio file; shape the result in a full piano-roll studio; add sound effects from a library of 64 chip sounds; then export a WAV, a MIDI file, or a small project file that your own game or app can play live with a 27 KB script.
 
 No install, no build step, no samples: every sound is synthesised with the Web Audio API.
 
@@ -12,6 +12,7 @@ No install, no build step, no samples: every sound is synthesised with the Web A
 
 - [Create](#create)
 - [Edit](#edit)
+- [Sound effects](#sound-effects)
 - [Use the track in your game or app](#use-the-track-in-your-game-or-app)
 - [Run it](#run-it)
 - [The agent, inside and outside Claude](#the-agent-inside-and-outside-claude)
@@ -58,6 +59,32 @@ Everything you create is a normal project, so you can keep changing it, by askin
 
 Switch between Agent and Custom at any time: an agent-made track can be finished by hand, and a hand-made track can be handed back to the agent.
 
+## Sound effects
+
+The library has a second tab, **Sounds**: 64 chip sound effects for games and apps, in eight families.
+
+| Family | Sounds |
+|---|---|
+| Interface | Click, Tick, Hover, Select, Confirm, Cancel, Error, Type |
+| Pickups | Coin, Gem, Key, Heart, Ring, Star, Extra life, Chest |
+| Movement | Jump, Double jump, Land, Dash, Step, Swim, Climb, Slide |
+| Weapons | Laser, Blaster, Charge shot, Sword, Bow, Throw, Reload, Missile |
+| Impacts | Hit, Hurt, Explosion, Big explosion, Crash, Break, Stomp, Block |
+| Power-ups | Power-up, Level up, Shield on, Speed boost, Magic, Heal, Warp, Transform |
+| Alerts | Alarm, Low health, Countdown, Time up, Siren, Radar, Message, Ghost |
+| Stingers | Win, Game over, Stage clear, Secret, Start, Pause, Bonus, New record |
+
+![The Sounds tab: the selected sound with its waveform, pitch and length, above the library](docs/sounds.jpg)
+
+Click a sound to hear it. Then:
+
+- **Variation** makes a close cousin: the same gesture with another pitch, pace and colour. Click again for another one.
+- **Pitch** and **Length** tune it by ear.
+- **Keep** stores your version in *My sounds*, in the browser.
+- **Save .wav** exports the sound you hear, and **Export all · .zip** gives you every sound as a WAV, sorted in folders, with a `sounds.json` holding their definitions.
+
+Like the music, the sounds are synthesised, not sampled: each one is a few lines of data (wave, pitch glide or jumps, envelope, filter). The stingers are short original jingles.
+
 ## Use the track in your game or app
 
 The **Export** menu gives you an audio pack with three files:
@@ -87,7 +114,25 @@ The **Export** menu gives you an audio pack with three files:
 </script>
 ```
 
-A working copy of this is in [`examples/embed.html`](examples/embed.html), with a sample project next to it.
+A working copy of this is in [`examples/embed.html`](examples/embed.html), with a sample project next to it and four sound-effect buttons.
+
+### Play sound effects
+
+`js/sfx.js` is the sound-effect synth and its library. It needs nothing else:
+
+```html
+<script src="js/sfx.js"></script>
+<script>
+  const ctx = new AudioContext();
+  jumpButton.onclick = () => CL.SFX.play(ctx, 'jump');
+  // options: when (context time), pitch (semitones), len (×), vol, dest (an AudioNode)
+  CL.SFX.play(ctx, 'coin', { pitch: 3, vol: 0.8 });
+  // a definition from sounds.json, or one you kept, plays the same way
+  CL.SFX.play(ctx, mySound);
+</script>
+```
+
+`CL.SFX.render(sound)` returns an `AudioBuffer` if you prefer to pre-render, and `CL.SFX.mutate(sound, seed)` gives you the same variations as the button, repeatable from a seed.
 
 ### Render it yourself
 
@@ -129,7 +174,7 @@ Then open `http://localhost:8000`. Opening `index.html` straight from disk also 
 
 The page loads three.js r128 from cdnjs and its typefaces from Google Fonts, so it needs a connection the first time. It targets current desktop browsers; the layout also adapts to a phone.
 
-Your current track, your saved tracks and your layout are kept in the browser's local storage. Nothing is uploaded anywhere: audio conversion runs in the page.
+Your current track, your saved tracks, your kept sounds and your layout are kept in the browser's local storage. Nothing is uploaded anywhere: audio conversion runs in the page.
 
 ## The agent, inside and outside Claude
 
@@ -138,7 +183,7 @@ CHIPTUNE.LAB was built as a [Claude](https://claude.ai) artifact, and the agent'
 - **Opened inside Claude**, the agent reads the song, plans, and edits notes, parts, instruments and structure itself, with three effort levels (Fast, Smart, Deep).
 - **Opened anywhere else**, including from this repository, there is no model to call. A built-in composer answers instead: it understands a mood, a kind of game, a blueprint, and simple steering such as faster, slower, higher, lower or another take, and it tells you that it is the one answering.
 
-Everything else, the library, the generator, the converter, the studio and the exports, works the same in both cases.
+Everything else, the library, the generator, the converter, the studio, the sound effects and the exports, works the same in both cases. The agent does not create sound effects yet: it works on tracks.
 
 ## The 3D stage
 
@@ -162,15 +207,16 @@ It is a visual companion, not a requirement: glow, shadows, orbit and the note l
 
 ## How it is built
 
-Plain JavaScript, no framework, no bundler. Five scripts share one global, `CL`:
+Plain JavaScript, no framework, no bundler. Six scripts share one global, `CL`:
 
 | File | Size | Role |
 |---|---|---|
 | `js/audio.js` | 27 KB | The chip synth, the playback engine, offline rendering, WAV, MIDI and ZIP writers |
 | `js/compose.js` | 60 KB | Scales, progressions, phrase and rhythm generators, the 24 styles, the songbook, the blueprints |
+| `js/sfx.js` | 19 KB | The sound-effect synth and its 64 sounds; works on its own |
 | `js/convert.js` | 17 KB | Audio to chip: tempo, key, pitch tracking, drum onsets |
 | `js/world.js` | 60 KB | The 3D stage |
-| `js/app.js` | 100 KB | The interface, the piano roll, the agent tools, import and export |
+| `js/app.js` | 109 KB | The interface, the piano roll, the sounds tab, the agent tools, import and export |
 
 `audio.js` works on its own. `compose.js` only needs `audio.js`, so you can also compose tracks in your own code:
 
@@ -184,6 +230,7 @@ const other = CL.compose('boss', 42, { sys: '16' });  // same recipe, another se
 - The converter is a transcription, not a remix: it works best on material with a clear melody and bass, and it has mostly been tested on chip-like audio.
 - The exported WAV ends with a short tail and is not trimmed to loop seamlessly. For a loop, use the two-loop export and cut it, or play the project file live, which loops by itself.
 - The LLM-driven agent only runs inside Claude, as described above.
+- The sound effects were tuned from their rendered waveforms and levels; expect to adjust pitch and length to taste.
 
 ## Licence
 

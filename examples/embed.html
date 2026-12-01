@@ -9,6 +9,7 @@
   main{width:min(460px,92vw);display:grid;gap:14px;text-align:center}
   button{font:inherit;font-weight:700;padding:14px 18px;border-radius:12px;border:0;background:#ff4d7e;color:#16040a;cursor:pointer}
   button:disabled{opacity:.5;cursor:default}
+  .fx{display:grid;grid-template-columns:repeat(4,1fr);gap:8px} .fx button{padding:10px 4px;background:#181a28;color:#e8eaf6;border:1px solid #272b40}
   small{color:#8389ab}
 </style>
 </head>
@@ -17,9 +18,13 @@
   <h1 id="name">Loading…</h1>
   <button id="play" disabled>Play</button>
   <small>The whole synth is <code>js/audio.js</code>. No audio file is loaded: the notes of <code>cyber-heist.chiptune.json</code> are played live and loop until you stop.</small>
+  <div class="fx"><button data-fx="coin">Coin</button><button data-fx="jump">Jump</button><button data-fx="laser">Laser</button><button data-fx="explosion">Boom</button></div>
+  <small>Sound effects come from <code>js/sfx.js</code>, which also works on its own.</small>
 </main>
 <!-- the only script a game or an app needs to play a CHIPTUNE.LAB project -->
 <script src="../js/audio.js"></script>
+<!-- optional: the 64 sound effects -->
+<script src="../js/sfx.js"></script>
 <script>
   const engine = new CL.Engine(), btn = document.querySelector('#play');
   fetch('cyber-heist.chiptune.json').then(r => r.json()).then(song => {
@@ -28,6 +33,7 @@
     btn.disabled = false;
   }).catch(() => { document.querySelector('#name').textContent = 'Serve this folder over http to load the project file'; });
   /* browsers only start audio after a click or a key press */
+  document.querySelectorAll('[data-fx]').forEach(b => { b.onclick = () => CL.SFX.play(engine.ensure(), b.dataset.fx, { dest: engine.out }); });
   btn.onclick = () => { if (engine.playing) { engine.stop(); btn.textContent = 'Play'; } else { engine.play(); btn.textContent = 'Stop'; } };
 </script>
 </body>

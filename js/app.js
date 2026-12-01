@@ -99,10 +99,11 @@
   const saveView = () => LS.set(K_VIEW, S.view);
   const styleText = (st) => st._t || (st._t = [st.name, CL.MOODS[st.mood].label, CL.GAMES[st.game].label, CL.THEMES[st.th].name, st.sys + '-bit', st.bpm, CL.SCALE_NAMES[st.scale], st.bp ? 'blueprint ' + st.studies : ''].join(' ').toLowerCase());
   function renderLib() {
+    if (LIBV().kind === 'sfx') return renderSfx();
     const lib = $('#lib'), sy = lib.scrollTop, L = LIBV(), F = S.filt, dim = L.group, other = dim === 'game' ? 'mood' : 'game', SRC = { game: CL.GAMES, mood: CL.MOODS };
     F[dim] = 'all'; lib.textContent = '';
     const setAll = (open) => { L.open = { bp: open }; for (const k in SRC[dim]) L.open[k] = open; saveView(); renderGroups(); };
-    lib.append(h('div', { class: 'sec lhead' }, h('h3', null, 'Library', h('small', { id: 'libCount' })),
+    lib.append(h('div', { class: 'sec lhead' }, h('h3', null, 'Library', h('small', { id: 'libCount' })), kindSeg(),
       h('input', { id: 'libQ', class: 'tin', type: 'search', placeholder: 'Search name, mood, world, bpm…   /', value: S.q || '', 'aria-label': 'Search the library', spellcheck: 'false', oninput: (e) => { S.q = e.target.value; renderGroups(); } }),
       h('div', { class: 'ctl', style: 'margin-top:8px' }, h('span', { class: 'flab', style: 'margin:0', text: 'Group' }), seg([['game', 'By game'], ['mood', 'By mood']], dim, (v) => { L.group = v; S.filt = { mood: 'all', game: 'all' }; saveView(); renderLib(); }),
         h('button', { class: 'mini', text: '+', title: 'Open every category', onclick: () => setAll(true) }), h('button', { class: 'mini', text: '−', title: 'Close every category', onclick: () => setAll(false) })),
@@ -128,6 +129,73 @@
     group('bp', 'Blueprints', bps);
     for (const k in SRC[dim]) group(k, SRC[dim][k].label, songs.filter((st) => st[dim] === k));
     if (!songs.length && !bps.length) box.append(h('p', { class: 'note', style: 'padding:14px 12px', text: 'Nothing matches. Clear the search or the filter, or generate that mix on the right.' }));
+  }
+
+  /* ---------- sound design (left, second tab): 64 chip sounds to play, vary, tune, keep and export ---------- */
+  const FX = CL.SFX, K_SFX = 'chiptunelab.sounds.v1', SX = { q: '', sel: null, def: null, pitch: 0, len: 1, mine: LS.get(K_SFX, []), tok: 0 };
+  const kindSeg = () => h('div', { class: 'ctl', style: 'margin-bottom:8px' }, seg([['songs', 'Songs'], ['sfx', 'Sounds']], LIBV().kind === 'sfx' ? 'sfx' : 'songs', (v) => { LIBV().kind = v; saveView(); renderLib(); }));
+  const sfxNow = () => { const d = FX.tweak(SX.def, { pitch: SX.pitch, len: SX.len }); if (SX.def.from) d.from = SX.def.from; return d; };
+  function sfxPlay(def) { const ctx = eng.ensure(); FX.play(ctx, def, { dest: eng.out || ctx.destination }); }
+  function sfxSelect(def) { SX.sel = def.id; SX.def = def; SX.pitch = 0; SX.len = 1; sfxPlay(def); renderSfxCard(); $$('#sfxGroups .sfx').forEach((b) => b.classList.toggle('on', b.dataset.id === def.id)); }
+  async function sfxDraw(cv, col) {
+    const tok = ++SX.tok, buf = await FX.render(sfxNow()); if (tok !== SX.tok || !cv.isConnected) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1), w = cv.width = Math.max(40, Math.round(cv.clientWidth * dpr)), hh = cv.height = Math.round(46 * dpr), g = cv.getContext('2d'), d = buf.getChannelData(0), n = d.length, bw = Math.max(1, Math.round(2 * dpr));
+    g.clearRect(0, 0, w, hh); g.fillStyle = col;
+    for (let x = 0; x < w; x += bw + 1) { const a = Math.floor(x / w * n), b = Math.max(a + 1, Math.floor((x + bw) / w * n)); let pk = 0; for (let i = a; i < b; i++) { const v = Math.abs(d[i]); if (v > pk) pk = v; } const y = Math.max(dpr, pk * hh * .78); g.fillRect(x, (hh - y) / 2, bw, y); }
+  }
+  function sfxVary() { const base = (SX.def.from && FX.find(SX.def.from)) || SX.def, v = FX.mutate(base, ((Math.random() * 1e9) | 0) || 1); SX.def = v; SX.sel = v.id; SX.pitch = 0; SX.len = 1; sfxPlay(v); renderSfxCard(); $$('#sfxGroups .sfx').forEach((b) => b.classList.remove('on')); }
+  function sfxKeep() {
+    const i = SX.mine.findIndex((m) => m.id === SX.def.id);
+    if (i >= 0) { SX.mine.splice(i, 1); toast('Removed from My sounds'); }
+    else { const d = sfxNow(); let id = d.id, k = 2; while (FX.find(id) || SX.mine.some((m) => m.id === id)) id = d.id + '-' + k++; d.id = id; if (id !== SX.def.id && !/\d$/.test(d.name)) d.name += ' ' + (k - 1); SX.mine.unshift(d); SX.def = d; SX.sel = id; SX.pitch = 0; SX.len = 1; const L = LIBV(); L.sopen = L.sopen || {}; L.sopen.mine = true; toast('Kept in My sounds'); }
+    LS.set(K_SFX, SX.mine); renderSfxGroups(); renderSfxCard();
+  }
+  async function sfxSave() { const d = sfxNow(), name = slug(d.name); try { await saveAudio(name, [{ name: name + '.wav', data: CL.wavBytes(await FX.render(d)) }]); } catch (e) { console.error(e); toast('Render failed: ' + (e.message || e)); } }
+  /* every sound as a .wav, sorted in folders, with the definitions next to them */
+  async function sfxPack() {
+    toast('Rendering ' + (FX.LIB.length + SX.mine.length) + ' sounds…'); await new Promise((r) => setTimeout(r, 30));
+    try {
+      const files = [], enc = new TextEncoder(), all = FX.LIB.concat(SX.mine.map((m) => Object.assign({}, m, { cat: 'mine' })));
+      for (const d of all) files.push({ name: (d.cat === 'mine' ? 'my-sounds' : d.cat) + '/' + slug(d.id) + '.wav', data: CL.wavBytes(await FX.render(d)) });
+      files.push({ name: 'sounds.json', data: enc.encode(JSON.stringify(FX.LIB.concat(SX.mine))) });
+      await saveFile('chiptune-lab-sounds.zip', CL.zipBytes(files));
+    } catch (e) { console.error(e); toast('Render failed: ' + (e.message || e)); }
+  }
+  function renderSfxCard() {
+    const box = $('#sfxCard'); if (!box) return; box.textContent = ''; const d = SX.def;
+    if (!d) { box.append(h('p', { class: 'note', style: 'padding-top:8px', text: 'Click a sound to hear it. Then make variations, tune it, and save it as a .wav for your game or app.' })); return; }
+    const col = FX.COLORS[d.cat] && !SX.mine.some((m) => m.id === d.id) ? FX.COLORS[d.cat] : FX.COLORS[d.cat] || '#e8eaf6', cv = h('canvas', { class: 'sfxWave' }), mine = SX.mine.some((m) => m.id === d.id);
+    const row = (label, min, max, step, val, fmt, set) => { const out = h('output', { text: fmt(val) }); return h('label', { class: 'sfxRow' }, h('span', { text: label }), h('input', { type: 'range', min, max, step, value: val, 'aria-label': label, oninput: (e) => { set(+e.target.value); out.textContent = fmt(+e.target.value); sfxDraw(cv, col); }, onchange: () => sfxPlay(sfxNow()) }), out); };
+    box.append(h('div', { class: 'sfxCard' }, h('div', { class: 'sfxHead' }, h('b', { text: d.name }), h('small', { text: (mine ? 'My sounds · ' : '') + (FX.CATS[d.cat] || '') + ' · ' + FX.dur(sfxNow()).toFixed(2) + ' s' })), cv,
+      row('Pitch', -12, 12, 1, SX.pitch, (v) => (v > 0 ? '+' : '') + v + ' st', (v) => { SX.pitch = v; }), row('Length', 0.5, 2, 0.05, SX.len, (v) => Math.round(v * 100) + '%', (v) => { SX.len = v; }),
+      h('div', { class: 'sfxBtns' }, h('button', { class: 'btn sm', text: 'Play', onclick: () => sfxPlay(sfxNow()) }), h('button', { class: 'btn sm', text: 'Variation', title: 'A close cousin: same gesture, another pitch, pace and colour', onclick: sfxVary }),
+        h('button', { class: 'btn sm', text: mine ? 'Remove' : 'Keep', title: mine ? 'Remove from My sounds' : 'Keep this version in My sounds', onclick: sfxKeep }), h('button', { class: 'btn sm pri', text: 'Save .wav', onclick: sfxSave }))));
+    sfxDraw(cv, col);
+  }
+  function renderSfxGroups() {
+    const box = $('#sfxGroups'); if (!box) return; const L = LIBV(), q = SX.q.trim().toLowerCase(); if (!L.sopen) L.sopen = { ui: true, pickup: true };
+    const ok = (d) => !q || (d.name + ' ' + d.id + ' ' + (FX.CATS[d.cat] || '')).toLowerCase().includes(q); let n = 0; box.textContent = '';
+    const group = (key, label, items, col) => {
+      items = items.filter(ok); if (!items.length) return; n += items.length; const d = h('details', { class: 'cat', open: !!q || !!L.sopen[key] });
+      d.append(h('summary', null, h('i', { class: 'dot', style: 'background:' + (col || '#e8eaf6') }), h('span', { text: label }), h('small', { text: items.length })),
+        h('div', { class: 'sfxs' }, items.map((s) => h('button', { class: 'sfx' + (SX.sel === s.id ? ' on' : ''), 'data-id': s.id, style: '--c:' + (col || FX.COLORS[s.cat] || '#e8eaf6'), title: 'Play ' + s.name, onclick: () => sfxSelect(s) }, h('span', { text: s.name }), h('small', { text: FX.dur(s).toFixed(2) })))));
+      d.addEventListener('toggle', () => { if (!q && L.sopen[key] !== d.open) { L.sopen[key] = d.open; saveView(); } }); box.append(d);
+    };
+    group('mine', 'My sounds', SX.mine, null);
+    for (const k in FX.CATS) group(k, FX.CATS[k], FX.LIB.filter((s) => s.cat === k), FX.COLORS[k]);
+    $('#libCount').textContent = n + ' of ' + (FX.LIB.length + SX.mine.length);
+    if (!n) box.append(h('p', { class: 'note', style: 'padding:14px 12px', text: 'No sound matches. Clear the search.' }));
+  }
+  function renderSfx() {
+    const lib = $('#lib'), L = LIBV(); lib.textContent = '';
+    const setAll = (open) => { L.sopen = { mine: open }; for (const k in FX.CATS) L.sopen[k] = open; saveView(); renderSfxGroups(); };
+    lib.append(h('div', { class: 'sec lhead' }, h('h3', null, 'Library', h('small', { id: 'libCount' })), kindSeg(),
+      h('input', { id: 'libQ', class: 'tin', type: 'search', placeholder: 'Search sounds…   /', value: SX.q, 'aria-label': 'Search the sounds', spellcheck: 'false', oninput: (e) => { SX.q = e.target.value; renderSfxGroups(); } }),
+      h('div', { class: 'ctl', style: 'margin-top:8px' }, h('button', { class: 'btn sm', style: 'flex:1', text: 'Export all · .zip', title: 'Every sound as a .wav, plus sounds.json', onclick: sfxPack }),
+        h('button', { class: 'mini', text: '+', title: 'Open every category', onclick: () => setAll(true) }), h('button', { class: 'mini', text: '−', title: 'Close every category', onclick: () => setAll(false) })),
+      /* the selected sound stays in the sticky header, whatever the scroll position of the list */
+      h('div', { id: 'sfxCard' })), h('div', { id: 'sfxGroups' }));
+    renderSfxCard(); renderSfxGroups();
   }
 
   /* ---------- create (right, always visible): generate, convert, my tracks ---------- */
